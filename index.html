@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <title>نردبان ترید روزانه</title>
+
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#4f46e5">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icon-192.png">
+  <link rel="apple-touch-icon" href="icon-192.png">
+
+  <style>
+    body {
+      font-family: sans-serif;
+      background: #eef2ff;
+      margin: 0;
+      padding: 20px;
+    }
+
+    .container {
+      max-width: 900px;
+      margin: 0 auto;
+      background: #ffffff;
+      border-radius: 16px;
+      padding: 20px;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.1);
+    }
+
+    h1, h2 {
+      text-align: center;
+      margin: 0;
+      padding: 5px;
+    }
+
+    .status {
+      margin: 20px 0;
+      padding: 15px;
+      background: #e0e7ff;
+      border-radius: 12px;
+      display: flex;
+      justify-content: space-between;
+      font-size: 15px;
+      font-weight: bold;
+    }
+
+    .buttons {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      justify-content: center;
+      margin-bottom: 20px;
+    }
+
+    button {
+      cursor: pointer;
+      border: none;
+      border-radius: 10px;
+      padding: 12px 18px;
+      font-size: 14px;
+      font-weight: bold;
+      transition: 0.2s;
+    }
+
+    .btn-win1 { background: #22c55e; color: white; }
+    .btn-win2 { background: #16a34a; color: white; }
+    .btn-loss { background: #ef4444; color: white; }
+    .btn-reset { background: #6b7280; color: white; }
+
+    button:hover {
+      opacity: 0.9;
+      transform: translateY(-2px);
+    }
+
+    .ladder-wrapper {
+      max-height: 450px;
+      overflow-y: auto;
+      padding: 10px;
+      background: #f8fafc;
+      border-radius: 12px;
+      border: 1px solid #e2e8f0;
+    }
+
+    .step {
+      display: flex;
+      align-items: center;
+      padding: 6px 0;
+    }
+
+    .step-number {
+      width: 60px;
+      font-size: 13px;
+      color: #475569;
+    }
+
+    .bar {
+      flex: 1;
+      height: 12px;
+      background: #e2e8f0;
+      border-radius: 999px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .bar-fill {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(90deg, #4f46e5, #22c55e);
+      opacity: 0;
+      transition: 0.3s;
+    }
+
+    .current .bar-fill {
+      opacity: 1;
+      animation: pulse 1.5s infinite alternate;
+    }
+
+    @keyframes pulse {
+      from { opacity: 0.7; }
+      to { opacity: 1; }
+    }
+
+    .label {
+      width: 80px;
+      font-size: 12px;
+      text-align: left;
+      color: #334155;
+    }
+
+    .day-log {
+      margin-top: 20px;
+      max-height: 200px;
+      overflow-y: auto;
+      border-top: 1px solid #cbd5e1;
+      padding-top: 10px;
+      font-size: 13px;
+    }
+
+    .entry {
+      padding: 6px 0;
+      border-bottom: 1px dashed #cbd5e1;
+    }
+
+    .tag {
+      padding: 2px 6px;
+      border-radius: 999px;
+      font-size: 11px;
+      margin-left: 6px;
+    }
+
+    .tag-win { background: #dcfce7; color: #166534; }
+    .tag-loss { background: #fee2e2; color: #b91c1c; }
+  </style>
+</head>
+
+<body>
+  <div class="container">
+    <h1>نردبان ترید روزانه</h1>
+    <h2>سیستم دو تلاش – هر پله ۳.۵ واحد</h2>
+
+    <div class="status">
+      <div>پله فعلی: <span id="currentStep"></span></div>
+      <div>معادل: <span id="currentUnits"></span></div>
+      <div>روزها: <span id="dayCount"></span></div>
+    </div>
+
+    <div class="buttons">
+      <button class="btn-win1" onclick="applyResult('WIN_FIRST')">🎯 برد سریع → +۲ پله</button>
+      <button class="btn-win2" onclick="applyResult('WIN_SECOND')">✅ باخت → برد → +۱ پله</button>
+      <button class="btn-loss" onclick="applyResult('LOSS_DAY')">❌ باخت کامل → –۲ پله</button>
+      <button class="btn-reset" onclick="resetAll()">🔄 ریست</button>
+    </div>
+
+    <div class="ladder-wrapper" id="ladder"></div>
+
+    <h3>گزارش روزها</h3>
+    <div class="day-log" id="dayLog"></div>
+  </div>
+
+  <script>
+    const START = 50;
+    const MAX = 100;
+    const MIN = 1;
+
+    let state = {
+      current: START,
+      dayCount: 0,
+      days: []
+    };
+
+    function load() {
+      const saved = localStorage.getItem("ladderState");
+      if (saved) state = JSON.parse(saved);
+      render();
+    }
+
+    function save() {
+      localStorage.setItem("ladderState", JSON.stringify(state));
+    }
+
+    function applyResult(type) {
+      let delta = 0;
+      let label = "";
+
+      if (type === "WIN_FIRST") {
+        delta = 2;
+        label = "برد سریع (TP2)";
+      } else if (type === "WIN_SECOND") {
+        delta = 1;
+        label = "باخت → برد (SL → TP2)";
+      } else if (type === "LOSS_DAY") {
+        delta = -2;
+        label = "باخت کامل (SL → SL)";
+      }
+
+      const from = state.current;
+      let to = from + delta;
+
+      if (to > MAX) to = MAX;
+      if (to < MIN) to = MIN;
+
+      state.current = to;
+      state.dayCount++;
+
+      state.days.unshift({
+        day: state.dayCount,
+        label,
+        delta,
+        from,
+        to,
+        time: new Date().toLocaleString("fa-IR")
+      });
+
+      save();
+      render();
+    }
+
+    function resetAll() {
+      if (!confirm("ریست کامل؟")) return;
+      state = { current: START, dayCount: 0, days: [] };
+      save();
+      render();
+    }
+
+    function render() {
+      document.getElementById("currentStep").textContent = state.current;
+      document.getElementById("currentUnits").textContent = (state.current * 3.5).toFixed(1);
+      document.getElementById("dayCount").textContent = state.dayCount;
+
+      renderLadder();
+      renderLog();
+    }
+
+    function renderLadder() {
+      const box = document.getElementById("ladder");
+      box.innerHTML = "";
+
+      for (let i = MAX; i >= MIN; i--) {
+        const row = document.createElement("div");
+        row.className = "step" + (i === state.current ? " current" : "");
+
+        const num = document.createElement("div");
+        num.className = "step-number";
+        num.textContent = "پله " + i;
+
+        const bar = document.createElement("div");
+        bar.className = "bar";
+
+        const fill = document.createElement("div");
+        fill.className = "bar-fill";
+        bar.appendChild(fill);
+
+        const label = document.createElement("div");
+        label.className = "label";
+
+        if (i === state.current) label.textContent = "اینجا هستی 👈";
+        else if (i === START) label.textContent = "شروع";
+        else if (i === MAX) label.textContent = "سقف";
+        else if (i === MIN) label.textContent = "کف";
+
+        row.appendChild(num);
+        row.appendChild(bar);
+        row.appendChild(label);
+
+        box.appendChild(row);
+      }
+    }
+
+    function renderLog() {
+      const box = document.getElementById("dayLog");
+      box.innerHTML = "";
+
+      if (state.days.length === 0) {
+        box.textContent = "هنوز روزی ثبت نشده.";
+        return;
+      }
+
+      state.days.forEach(d => {
+        const row = document.createElement("div");
+        row.className = "entry";
+
+        const tag = document.createElement("span");
+        tag.className = "tag " + (d.delta < 0 ? "tag-loss" : "tag-win");
+        tag.textContent = "روز " + d.day;
+
+        const text = document.createElement("span");
+        const sign = d.delta > 0 ? "+" : "";
+        text.textContent = ` | ${d.label} | ${sign}${d.delta} پله | از ${d.from} به ${d.to} | ${d.time}`;
+
+        row.appendChild(tag);
+        row.appendChild(text);
+        box.appendChild(row);
+      });
+    }
+
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("sw.js");
+    }
+
+    load();
+  </script>
+</body>
+</html>
